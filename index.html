@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poker Settle-Up</title>
+<style>
+:root{--bg:#f3f1ec;--card:#fff;--ink:#1d2420;--mute:#6b746f;--line:#dcd9d0;--felt:#1f5b43;--felt-ink:#fff;--win:#1f7a4d;--lose:#b3382c;--r:10px}
+@media (prefers-color-scheme:dark){:root{--bg:#141a17;--card:#1d2521;--ink:#e8ece9;--mute:#8e9a94;--line:#2e3833;--felt:#2f8d68;--win:#58c690;--lose:#ef7b6d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Georgia,"Iowan Old Style",serif}
+main{max-width:860px;margin:0 auto;padding:20px 14px 60px}
+h1{font-size:2rem;margin:.2em 0 .1em;letter-spacing:-.01em}
+h2{font-size:1.15rem;margin:0 0 10px}
+.sub{color:var(--mute);margin:0 0 20px}
+section{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:16px}
+input,button,select{font:inherit;color:inherit}
+input{background:transparent;border:1px solid var(--line);border-radius:6px;padding:7px 8px;width:100%;min-width:0}
+input:focus,button:focus-visible{outline:2px solid var(--felt);outline-offset:1px}
+button{cursor:pointer;border:1px solid var(--line);background:transparent;border-radius:6px;padding:7px 12px}
+button.primary{background:var(--felt);color:var(--felt-ink);border-color:var(--felt)}
+button.x{padding:4px 9px;color:var(--mute)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dn{display:grid;grid-template-columns:34px 1fr 110px 36px;gap:8px;align-items:center;margin-bottom:8px}
+.dn input[type=color]{padding:2px;height:36px;width:34px;border-radius:50%;cursor:pointer}
+.hd{color:var(--mute);font-size:.85rem}
+.pl{border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:12px}
+.pl-top{display:grid;grid-template-columns:1fr 120px 36px;gap:8px;margin-bottom:10px}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.chip label{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--mute);margin-bottom:3px}
+.dot{width:14px;height:14px;border-radius:50%;border:3px dashed rgba(255,255,255,.75);outline:1px solid var(--line);flex:none}
+.pl-foot{display:flex;justify-content:space-between;margin-top:10px;font-size:.95rem;color:var(--mute)}
+.net{font-weight:bold;font-variant-numeric:tabular-nums}
+.pos{color:var(--win)}.neg{color:var(--lose)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:7px 4px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{font-size:.85rem;color:var(--mute);font-weight:normal}
+.pay{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.pay:last-child{border:0}
+.warn{background:rgba(179,56,44,.12);border:1px solid var(--lose);border-radius:6px;padding:9px 11px;margin-bottom:12px}
+.ok{color:var(--mute);font-size:.9rem}
+.empty{color:var(--mute);font-style:italic}
+@media (max-width:480px){.dn{grid-template-columns:34px 1fr 90px 34px}.pl-top{grid-template-columns:1fr 100px 34px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Poker settle-up</h1>
+  <p class="sub">Enter chip counts at cash-out. Get who pays whom, in the fewest payments.</p>
+
+  <section>
+    <h2>Chips</h2>
+    <div class="row" style="margin-bottom:10px">
+      <label class="hd">Currency symbol</label>
+      <input id="cur" style="width:70px" maxlength="3" aria-label="Currency symbol">
+    </div>
+    <div class="dn hd"><span></span><span>Name</span><span>Value each</span><span></span></div>
+    <div id="denoms"></div>
+    <button id="addDenom">Add chip type</button>
+  </section>
+
+  <section>
+    <h2>Players</h2>
+    <div id="players"></div>
+    <button id="addPlayer" class="primary">Add player</button>
+  </section>
+
+  <section>
+    <h2>Results</h2>
+    <div id="check"></div>
+    <div id="table"></div>
+  </section>
+
+  <section>
+    <h2>Payments</h2>
+    <div id="pays"></div>
+    <div class="row" style="margin-top:12px">
+      <button id="copy">Copy payments</button>
+      <button id="reset">Reset everything</button>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  var KEY='poker-settle-v1', uid=0;
+  var id=function(){return 'i'+(++uid)+Math.random().toString(36).slice(2,5)};
+  var def=function(){
+    var d=[{id:id(),name:'White',color:'#f5f5f5',value:0.25},{id:id(),name:'Red',color:'#d64545',value:0.5},{id:id(),name:'Green',color:'#2f9e5f',value:1},{id:id(),name:'Black',color:'#222222',value:5}];
+    return {cur:'$',denoms:d,players:[
+      {id:id(),name:'Player 1',buyin:20,chips:{}},
+      {id:id(),name:'Player 2',buyin:20,chips:{}}]};
+  };
+  var S;
+  try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  if(!S||!S.denoms)S=def();
+  var $=function(s){return document.querySelector(s)};
+  var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+  var num=function(v){var n=parseFloat(v);return isFinite(n)?n:0};
+  var cents=function(n){return Math.round(n*100)};
+  var money=function(c,sign){
+    var a=Math.abs(c)/100, s=S.cur+a.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    return sign?((c>0?'+':c<0?'−':'')+s):(c<0?'−'+s:s);
+  };
+  var save=function(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+
+  function renderDenoms(){
+    $('#cur').value=S.cur;
+    $('#denoms').innerHTML=S.denoms.map(function(d){
+      return '<div class="dn" data-id="'+d.id+'">'+
+        '<input type="color" data-f="color" value="'+d.color+'" aria-label="Chip color">'+
+        '<input data-f="name" value="'+esc(d.name)+'" aria-label="Chip name">'+
+        '<input data-f="value" type="number" inputmode="decimal" min="0" step="any" value="'+d.value+'" aria-label="Chip value">'+
+        '<button class="x" data-del aria-label="Remove chip type">✕</button></div>';
+    }).join('')||'<p class="empty">Add at least one chip type.</p>';
+  }
+  function renderPlayers(){
+    $('#players').innerHTML=S.players.map(function(p){
+      return '<div class="pl" data-id="'+p.id+'">'+
+        '<div class="pl-top"><input data-f="name" value="'+esc(p.name)+'" placeholder="Name" aria-label="Player name">'+
+        '<input data-f="buyin" type="number" inputmode="decimal" min="0" step="any" value="'+p.buyin+'" placeholder="Buy-in" aria-label="Total buy-in">'+
+        '<button class="x" data-del aria-label="Remove player">✕</button></div>'+
+        '<div class="chips">'+S.denoms.map(function(d){
+          return '<div class="chip"><label><span class="dot" style="background:'+d.color+'"></span>'+esc(d.name)+'</label>'+
+            '<input data-chip="'+d.id+'" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="'+(p.chips[d.id]||'')+'" aria-label="'+esc(p.name)+' '+esc(d.name)+' chips"></div>';
+        }).join('')+'</div>'+
+        '<div class="pl-foot"><span>Buy-in total (all rebuys)</span><span>Cash-out <b data-out></b> · Net <span class="net" data-net></span></span></div></div>';
+    }).join('')||'<p class="empty">Add your first player.</p>';
+  }
+
+  function compute(){
+    var val={};S.denoms.forEach(function(d){val[d.id]=cents(num(d.value))});
+    var rows=S.players.map(function(p){
+      var out=0;for(var k in val)out+=val[k]*Math.max(0,Math.floor(num(p.chips[k])));
+      var inn=cents(num(p.buyin));
+      return {id:p.id,name:p.name||'Unnamed',inn:inn,out:out,net:out-inn};
+    });
+    return rows;
+  }
+  function settle(rows){
+    var cr=[],db=[];
+    rows.forEach(function(r){
+      if(r.net>0)cr.push({n:r.name,a:r.net});else if(r.net<0)db.push({n:r.name,a:-r.net});
+    });
+    var tx=[];
+    cr.sort(function(a,b){return b.a-a.a});db.sort(function(a,b){return b.a-a.a});
+    while(cr.length&&db.length){
+      var c=cr[0],d=db[0],a=Math.min(c.a,d.a);
+      tx.push({from:d.n,to:c.n,a:a});
+      c.a-=a;d.a-=a;
+      if(!c.a)cr.shift();if(!d.a)db.shift();
+      cr.sort(function(a,b){return b.a-a.a});db.sort(function(a,b){return b.a-a.a});
+    }
+    return tx;
+  }
+  var lastTx=[];
+  function update(){
+    var rows=compute(), tx=settle(rows), diff=rows.reduce(function(s,r){return s+r.net},0);
+    lastTx=tx;
+    // per-player footers
+    rows.forEach(function(r){
+      var el=document.querySelector('.pl[data-id="'+r.id+'"]');if(!el)return;
+      el.querySelector('[data-out]').textContent=money(r.out);
+      var n=el.querySelector('[data-net]');n.textContent=money(r.net,true);
+      n.className='net '+(r.net>0?'pos':r.net<0?'neg':'');
+    });
+    $('#check').innerHTML=diff===0?
+      '<p class="ok">Books balance: total cash-out matches total buy-ins ('+money(rows.reduce(function(s,r){return s+r.inn},0))+').</p>':
+      '<div class="warn">Cash-out is '+money(Math.abs(diff))+(diff>0?' <b>more</b>':' <b>less</b>')+' than total buy-ins. Recount chips or buy-ins. Payments below are still calculated from each player’s net.</div>';
+    $('#table').innerHTML=rows.length?'<table><thead><tr><th>Player</th><th>Bought in</th><th>Cashed out</th><th>Net</th></tr></thead><tbody>'+
+      rows.map(function(r){return '<tr><td>'+esc(r.name)+'</td><td>'+money(r.inn)+'</td><td>'+money(r.out)+'</td><td class="net '+(r.net>0?'pos':r.net<0?'neg':'')+'">'+money(r.net,true)+'</td></tr>'}).join('')+
+      '</tbody></table>':'<p class="empty">No players yet.</p>';
+    $('#pays').innerHTML=tx.length?tx.map(function(t){
+      return '<div class="pay"><span>'+esc(t.from)+' pays '+esc(t.to)+'</span><b class="net">'+money(t.a)+'</b></div>';
+    }).join(''):'<p class="empty">'+(rows.length?'Nobody owes anything yet.':'Add players to see payments.')+'</p>';
+    save();
+  }
+
+  function findById(list,el){var r=el.closest('[data-id]');if(!r)return null;var i=r.dataset.id;return list.filter(function(x){return x.id===i})[0]}
+
+  $('#cur').addEventListener('input',function(e){S.cur=e.target.value;update()});
+  $('#denoms').addEventListener('input',function(e){
+    var d=findById(S.denoms,e.target),f=e.target.dataset.f;if(!d||!f)return;
+    d[f]=f==='value'?num(e.target.value):e.target.value;
+    if(f!=='value'){ // names/colors show in player cards
+      var st=e.target.closest('.dn');var idx=S.denoms.indexOf(d);
+      document.querySelectorAll('.pl').forEach(function(pl){
+        var c=pl.querySelectorAll('.chip')[idx];if(!c)return;
+        c.querySelector('.dot').style.background=d.color;
+        c.querySelector('label').lastChild.textContent=d.name;
+      });
+    }
+    update();
+  });
+  $('#denoms').addEventListener('click',function(e){
+    if(!e.target.hasAttribute('data-del'))return;
+    var d=findById(S.denoms,e.target);S.denoms=S.denoms.filter(function(x){return x!==d});
+    renderDenoms();renderPlayers();update();
+  });
+  $('#addDenom').onclick=function(){
+    var pal=['#f5f5f5','#d64545','#2f9e5f','#222222','#3b6fd4','#e0a526','#8e44ad'];
+    S.denoms.push({id:id(),name:'Chip '+(S.denoms.length+1),color:pal[S.denoms.length%pal.length],value:1});
+    renderDenoms();renderPlayers();update();
+  };
+  $('#players').addEventListener('input',function(e){
+    var p=findById(S.players,e.target);if(!p)return;
+    if(e.target.dataset.chip)p.chips[e.target.dataset.chip]=e.target.value;
+    else if(e.target.dataset.f)p[e.target.dataset.f]=e.target.value;
+    update();
+  });
+  $('#players').addEventListener('click',function(e){
+    if(!e.target.hasAttribute('data-del'))return;
+    var p=findById(S.players,e.target);S.players=S.players.filter(function(x){return x!==p});
+    renderPlayers();update();
+  });
+  $('#addPlayer').onclick=function(){
+    var last=S.players[S.players.length-1];
+    S.players.push({id:id(),name:'Player '+(S.players.length+1),buyin:last?last.buyin:20,chips:{}});
+    renderPlayers();update();
+    var n=document.querySelectorAll('.pl [data-f=name]');n[n.length-1].select();
+  };
+  $('#copy').onclick=function(){
+    var t=lastTx.map(function(x){return x.from+' pays '+x.to+' '+money(x.a)}).join('\n')||'No payments needed.';
+    var b=$('#copy');
+    (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent='Copied'},function(){b.textContent='Copy failed'});
+    setTimeout(function(){b.textContent='Copy payments'},1500);
+  };
+  $('#reset').onclick=function(){
+    if(!confirm('Clear all players and chips?'))return;
+    S=def();renderDenoms();renderPlayers();update();
+  };
+
+  renderDenoms();renderPlayers();update();
+})();
+</script>
+</body>
+</html>
